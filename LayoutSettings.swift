@@ -24,18 +24,23 @@ final class LayoutSettings: ObservableObject {
             guard let number = d.object(forKey: "layout." + key) as? Double, number.isFinite else { return fallback }
             return min(range.upperBound, max(range.lowerBound, number))
         }
-        width = value("width", 640, 600...1100)
-        height = value("height", 166, 150...400)
-        wing = value("wing", 28, 24...120)
-        extraHeight = value("extraHeight", 4, 0...80)
-        idleExtraWidth = value("idleExtraWidth", -10, -30...200)
-        idleExtraHeight = value("idleExtraHeight", value("extraHeight", 4, 0...80), 0...80)
-        icon = value("icon", 17, 12...20)
+        width = value("width", 600, 600...1100)
+        height = value("height", 150, 150...400)
+        wing = value("wing", 30, 24...120)
+        extraHeight = value("extraHeight", 1, 0...80)
+        idleExtraWidth = value("idleExtraWidth", -1, -30...200)
+        idleExtraHeight = value("idleExtraHeight", 0, 0...80)
+        icon = value("icon", 20, 12...20)
         animation = value("animation", 0.55, 0.25...1.2)
         if !d.bool(forKey: "layout.userPresetNov27") {
             width = 600; height = 150; wing = 30; extraHeight = 1
-            idleExtraWidth = -10; idleExtraHeight = 0; icon = 20; animation = 0.55
+            idleExtraWidth = -1; idleExtraHeight = 0; icon = 20; animation = 0.55
             d.set(true, forKey: "layout.userPresetNov27")
+            save()
+        }
+        if !d.bool(forKey: "layout.idle184Default") {
+            idleExtraWidth = -1
+            d.set(true, forKey: "layout.idle184Default")
             save()
         }
     }
@@ -45,7 +50,7 @@ final class LayoutSettings: ObservableObject {
         }
         NotificationCenter.default.post(name: Self.changed, object: nil)
     }
-    func reset() { width = 640; height = 166; wing = 28; extraHeight = 4; idleExtraWidth = 0; idleExtraHeight = 4; icon = 17; animation = 0.55 }
+    func reset() { width = 600; height = 150; wing = 30; extraHeight = 1; idleExtraWidth = -1; idleExtraHeight = 0; icon = 20; animation = 0.55 }
     var numbers: String {
         "NotchDesk: expanded \(Int(width)) × \(Int(height)) pt; compact \(Int(cameraWidth + 2 * wing)) × \(Int(cameraHeight + extraHeight)) pt; idle \(Int(cameraWidth + idleExtraWidth)) × \(Int(cameraHeight + idleExtraHeight)) pt; wings \(Int(wing)) pt; icons \(Int(icon)) pt; animation \(String(format: "%.2f", animation)) s; camera \(Int(cameraWidth)) × \(Int(cameraHeight)) pt"
     }

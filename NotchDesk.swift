@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var compactSize: NSSize {
         let camera = targetScreen().flatMap(cameraFrame(on:))
         let settings = LayoutSettings.shared
-        let active = settings.isEditing ? settings.preview == "Compact" : model.isPlaying || model.activeCount > 0
+        let active = settings.isEditing ? settings.preview == "Compact" : model.isPlaying || model.activeCount > 0 || model.pendingApproval != nil
         return NSSize(width: (camera?.width ?? 185) + (active ? 2 * settings.wing : settings.idleExtraWidth),
                       height: (camera?.height ?? 32) + (active ? settings.extraHeight : settings.idleExtraHeight))
     }
@@ -118,8 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 self.model.refresh()
-                if self.lastPlaying != (self.model.isPlaying || self.model.activeCount > 0) {
-                    self.lastPlaying = self.model.isPlaying || self.model.activeCount > 0
+                if self.lastPlaying != (self.model.isPlaying || self.model.activeCount > 0 || self.model.pendingApproval != nil) {
+                    self.lastPlaying = self.model.isPlaying || self.model.activeCount > 0 || self.model.pendingApproval != nil
                     if !self.expanded { self.updateContent() }
                 }
             }
@@ -148,7 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if expanded {
             if inside, pointer != lastPointer { lastActivity = Date() }
             lastPointer = pointer
-            if NSApp.modalWindow == nil, Date().timeIntervalSince(lastActivity) >= 5 { collapse() }
+            if NSApp.modalWindow == nil, model.pendingApproval == nil,
+               Date().timeIntervalSince(lastActivity) >= 5 { collapse() }
         } else if !inside {
             requiresPointerExit = false
             hoverSince = nil
@@ -296,6 +297,9 @@ final class DashboardModel: ObservableObject {
     @Published var workStarted: Date?
     @Published var limitSummary = "Limits unavailable"
     @Published var recentChat = "No recent local chat"
+    @Published var pendingApproval: String?
+    @Published var approvalPreview = false
+    @Published var approvalError: String?
     @Published var clock = Date()
     @Published var needsMusicAccess = false
     @Published var useSystemPlayer = false
@@ -307,6 +311,21 @@ final class DashboardModel: ObservableObject {
     private var lastTrackIdentity: String?
     private var refreshInFlight = false
     private var lastCodexRefresh = Date.distantPast
+
+    func respondToApproval(_ decision: CodexApprovalReader.Decision) {
+        if approvalPreview {
+            approvalPreview = false
+            pendingApproval = nil
+            return
+        }
+        Task.detached(priority: .userInitiated) { [self] in
+            let success = CodexApprovalReader.respond(decision)
+            await MainActor.run {
+                if success { self.pendingApproval = nil; self.approvalError = nil }
+                else { self.approvalError = "Open Codex to decide"; self.openApp("com.openai.codex") }
+            }
+        }
+    }
 
     func refresh() {
         clock = Date()
@@ -322,11 +341,13 @@ final class DashboardModel: ObservableObject {
             SystemNowPlaying.shared.reconcile()
             let music = systemPlayer ? MusicBridge.systemPlayerSnapshot() : MusicBridge.snapshot()
             let codex = refreshCodex ? CodexReader.snapshot() : nil
+            let approval = refreshCodex ? CodexApprovalReader.pending() : nil
             let limits = refreshCodex ? CodexReader.limits() : nil
             let volume = MusicBridge.systemVolume()
             await MainActor.run {
                 self.applyMusic(SystemNowPlaying.shared.snapshot() ?? music)
                 self.systemVolume = Double(volume)
+                if refreshCodex && !self.approvalPreview { self.pendingApproval = approval?.message }
                 if let codex {
                     self.activeCount = codex.activeCount
                     self.workStarted = codex.workStarted
@@ -774,7 +795,7 @@ private struct CompactView: View {
 
     var body: some View {
         Button(action: expand) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || (!model.isPlaying && model.activeCount == 0))) { tick in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || (!model.isPlaying && model.activeCount == 0 && model.pendingApproval == nil))) { tick in
                 let phase = tick.date.timeIntervalSinceReferenceDate
                 let pulse = reduceMotion ? 1 : (1 + cos(phase * .pi)) / 2
                 HStack {
@@ -786,11 +807,24 @@ private struct CompactView: View {
                         } else {
                             Image(systemName: model.isPlaying ? "music.note" : "sparkle")
                                 .font(.system(size: 11, weight: .bold))
-                                .scaleEffect(model.activeCount > 0 ? 0.88 + 0.12 * pulse : 1)
+                                .scaleEffect(model.activeCount > 0 || model.pendingApproval != nil ? 0.88 + 0.12 * pulse : 1)
                         }
-                    }.frame(width: layout.icon, height: layout.icon).clipShape(RoundedRectangle(cornerRadius: 4)).frame(width: layout.wing)
+                    }.frame(width: layout.icon, height: layout.icon)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .overlay {
+                            if model.pendingApproval != nil {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .stroke(Color.orange, lineWidth: 2)
+                            }
+                        }
+                        .frame(width: layout.wing)
                     Spacer(minLength: 0)
-                    if model.isPlaying {
+                    if model.pendingApproval != nil {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .opacity(0.55 + 0.45 * pulse)
+                            .frame(width: layout.wing)
+                    } else if model.isPlaying {
                         HStack(spacing: 2) {
                             ForEach(0..<3) { index in
                                 let level = reduceMotion ? 0.6 : (1 + sin(phase * 8 + Double(index) * 1.7)) / 2
@@ -803,8 +837,8 @@ private struct CompactView: View {
                             .frame(width: layout.wing)
                     }
                 }
-                .foregroundStyle(model.isPlaying ? Color.red : Color.cyan)
-                .opacity(layout.isEditing ? (layout.preview == "Compact" ? 1 : 0) : (model.isPlaying || model.activeCount > 0 ? 1 : 0))
+                .foregroundStyle(model.pendingApproval != nil ? Color.orange : model.isPlaying ? Color.red : Color.cyan)
+                .opacity(layout.isEditing ? (layout.preview == "Compact" ? 1 : 0) : (model.isPlaying || model.activeCount > 0 || model.pendingApproval != nil ? 1 : 0))
                 .accessibilityHidden(true)
             }
             .padding(.top, 0)
@@ -904,6 +938,10 @@ private struct DashboardView: View {
                     Button("Auto: Yandex, Music, Spotify") { model.chooseSystemPlayer(false) }
                     Button("Other apps and browsers") { model.chooseSystemPlayer(true) }
                     Button(model.mode == 4 ? "Hide Mirror" : "Mirror") { model.mode = model.mode == 4 ? 0 : 4 }
+                    Button("Test approval alert") {
+                        model.approvalPreview.toggle()
+                        model.pendingApproval = model.approvalPreview ? "Test: Codex needs your approval" : nil
+                    }
                     Button("Developer panel…") { LayoutSettingsWindow.shared.show() }
                     Divider()
                     Button("Quit NotchDesk") { NSApplication.shared.terminate(nil) }
@@ -965,8 +1003,19 @@ private struct DashboardView: View {
                         if model.selectedAI != "Codex" {
                             Text(model.runningAI.contains(model.selectedAI) ? "App open" : "App closed").foregroundStyle(.secondary)
                         } else {
-                        if model.activeCount > 0 { Text(model.recentChat).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
-                        ForEach(model.limitSummary.components(separatedBy: " · "), id: \.self) { limit in
+                        if let approval = model.pendingApproval {
+                            Label(approval, systemImage: "exclamationmark.circle.fill")
+                                .foregroundStyle(.orange).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Button("No") { model.respondToApproval(.reject) }
+                                Button("Yes") { model.respondToApproval(.approve) }
+                                    .tint(.orange)
+                            }.controlSize(.mini)
+                            if let error = model.approvalError {
+                                Text(error).font(.system(size: 9)).foregroundStyle(.orange).lineLimit(1)
+                            }
+                        } else if model.activeCount > 0 { Text(model.recentChat).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                        if model.pendingApproval == nil { ForEach(model.limitSummary.components(separatedBy: " · "), id: \.self) { limit in
                             let parts = limit.components(separatedBy: ": ")
                             if parts.count == 2, let percent = Double(parts[1].dropLast()) {
                                 HStack(spacing: 4) {
@@ -979,7 +1028,7 @@ private struct DashboardView: View {
                             } else {
                                 Text(limit).lineLimit(1)
                             }
-                        }
+                        } }
 
                         }
                     }.font(.system(size: 10)).frame(width: 130, alignment: .leading)

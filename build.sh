@@ -2,11 +2,12 @@
 set -euo pipefail
 root=${0:A:h}
 out="${1:-$root/NotchDesk.app}"
-mkdir -p "$out/Contents/MacOS"
+mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 mkdir -p "$root/.build/module-cache"
 export CLANG_MODULE_CACHE_PATH="$root/.build/module-cache"
 export SWIFT_MODULECACHE_PATH="$root/.build/module-cache"
 cp "$root/Info.plist" "$out/Contents/Info.plist"
+cp "$root/Assets/NotchDesk.icns" "$out/Contents/Resources/NotchDesk.icns"
 vendor="$root/Vendor/mediaremote-adapter"
 framework="$out/Contents/Frameworks/MediaRemoteAdapter.framework"
 binary="$framework/Versions/A/MediaRemoteAdapter"
@@ -33,6 +34,6 @@ cp "$vendor/bin/mediaremote-adapter.pl" "$out/Contents/Resources/"
 cp "$vendor/LICENSE" "$out/Contents/Resources/MediaRemoteAdapter-LICENSE"
 codesign --force --sign - "$framework"
 swiftc -O -parse-as-library -framework AppKit -framework SwiftUI -framework EventKit -framework AVFoundation -lsqlite3 \
-  "$root/NotchDesk.swift" "$root/NowPlaying.swift" "$root/LayoutSettings.swift" "$root/PanelAnimation.swift" "$root/Agenda.swift" "$root/Utilities.swift" -o "$out/Contents/MacOS/NotchDesk"
+  "$root/NotchDesk.swift" "$root/NowPlaying.swift" "$root/LayoutSettings.swift" "$root/PanelAnimation.swift" "$root/CodexApproval.swift" "$root/Agenda.swift" "$root/Utilities.swift" -o "$out/Contents/MacOS/NotchDesk"
 codesign --force --sign - "$out"
 echo "$out"
