@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+build/
+dist/
+*.app/
+*.zip
+*.dmg
+.env*
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.db
+*.log
+*.mov
+*.heic

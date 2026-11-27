@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>NotchDesk</string>
+<key>CFBundleDisplayName</key><string>NotchDesk</string>
+<key>CFBundleIdentifier</key><string>local.codex.NotchDesk</string>
+<key>CFBundleExecutable</key><string>NotchDesk</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>NotchDesk uses Apple Events to show and control the music playing in Music or Spotify.</string>
+<key>NSAccessibilityUsageDescription</key><string>NotchDesk uses Accessibility to read and control Yandex Music and send media keys to other music apps.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Show your upcoming events in the notch agenda.</string><key>NSCameraUsageDescription</key><string>Show a live mirror preview in NotchDesk. No video is recorded.</string></dict></plist>
