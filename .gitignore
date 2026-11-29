@@ -14,3 +14,10 @@ dist/
 *.log
 *.mov
 *.heic
+
+# Local integration data and generated hook configuration
+*.jsonl
+HookProbe/hooks.json
+*.sqlite*
+*.HEIC
+*.MOV

@@ -10,7 +10,7 @@ A native macOS notch dashboard written in SwiftUI and AppKit. Built for a 14-inc
 - Background now-playing updates, including Yandex Music, through MediaRemoteAdapter.
 - Mac output volume control.
 - Local Codex activity, elapsed task time and remaining usage bars when compatible local data is available.
-- An orange approval indicator and Yes/No controls when a clearly identifiable Codex approval prompt is visible to macOS Accessibility. If the prompt cannot be matched, review it in Codex.
+- An orange indicator for supported pending Codex permission requests using locally configured hooks. Review and answer real requests in Codex; direct Yes/No responses are not implemented.
 - Calendar events and meeting details.
 - Temporary file tray: originals remain in their original locations.
 - Camera mirror with rectangular full-frame and square cropped previews.
@@ -56,10 +56,10 @@ MediaRemoteAdapter uses a private macOS interface. Operating-system updates may 
 - `NowPlaying.swift`: local media helper and track state.
 - `PanelAnimation.swift`: anchored window animation.
 - `LayoutSettings.swift`: developer size controls.
-- `CodexApproval.swift`: local Accessibility detection and guarded approval actions.
+- `CodexApproval.swift`: passive hook-event reader and request lifecycle tracking.
 - `Agenda.swift`: calendar integration.
 - `Utilities.swift`: tray and camera mirror.
-- `Tests/`: regression checks for media state and animation geometry.
+- `Tests/`: regression checks for media state, animation geometry and approval lifecycle.
 - `Vendor/`: MediaRemoteAdapter sources, provenance and license.
 
 ## Attribution
@@ -67,3 +67,13 @@ MediaRemoteAdapter uses a private macOS interface. Operating-system updates may 
 [MediaRemoteAdapter](https://github.com/ungive/mediaremote-adapter), copyright Jonas van den Berg and contributors, BSD-3-Clause. Its original license is included in `Vendor/mediaremote-adapter/LICENSE` and copied into the built app.
 
 This repository does not contain personal screenshots, recordings, calendar exports, chat databases, credentials, build caches or backup applications.
+
+## Optional approval hooks
+
+Configure trusted `PreToolUse`, `PostToolUse`, and `Stop` command hooks in Codex to run `/usr/bin/python3 "/absolute/path/to/NotchDesk/HookProbe/probe.py"`. Merge these entries with your existing hooks; do not replace unrelated configuration. Review and enable the hooks in Codex settings. See the [official hooks documentation](https://learn.chatgpt.com/docs/hooks).
+
+The script records only event time, event name, tool name and a truncated hash of the session identifier in `.build/hook-probe/events.jsonl`. It does not record prompts, tool arguments or permission decisions. This local log is excluded from Git. The build embeds the checkout's log location in the app; keep the checkout available, or rebuild after moving it.
+
+Detection currently supports `request_permissions` and synchronous `request_user_input` calls. Asynchronous questions and other approval types are not supported. Begin/end events drive the indicator, with Stop cleanup and a 30-minute stale-event timeout. The built-in preview tests appearance only, not integration.
+
+Usage limits are read from recently modified session files across all creation dates, so continuing an older chat does not hide its current quota report. Expired quota windows are not presented as current.

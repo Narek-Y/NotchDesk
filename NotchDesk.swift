@@ -298,8 +298,10 @@ final class DashboardModel: ObservableObject {
     @Published var limitSummary = "Limits unavailable"
     @Published var recentChat = "No recent local chat"
     @Published var pendingApproval: String?
+    @Published var approvalCanRespond = false
     @Published var approvalPreview = false
     @Published var approvalError: String?
+    @Published var approvalDiagnostic = "Approval detection: checking…"
     @Published var clock = Date()
     @Published var needsMusicAccess = false
     @Published var useSystemPlayer = false
@@ -332,6 +334,12 @@ final class DashboardModel: ObservableObject {
         codexOpen = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.openai.codex" }
         let runningNames = NSWorkspace.shared.runningApplications.map { $0.localizedName ?? "" }
         runningAI = Self.providers.filter { $0 == "Codex" ? codexOpen : runningNames.contains($0) }
+        if !approvalPreview {
+            let approval = CodexApprovalReader.pending()
+            pendingApproval = approval?.message
+            approvalCanRespond = false
+            approvalDiagnostic = CodexApprovalReader.diagnostic()
+        }
         guard !refreshInFlight else { return }
         refreshInFlight = true
         let systemPlayer = useSystemPlayer
@@ -341,13 +349,11 @@ final class DashboardModel: ObservableObject {
             SystemNowPlaying.shared.reconcile()
             let music = systemPlayer ? MusicBridge.systemPlayerSnapshot() : MusicBridge.snapshot()
             let codex = refreshCodex ? CodexReader.snapshot() : nil
-            let approval = refreshCodex ? CodexApprovalReader.pending() : nil
             let limits = refreshCodex ? CodexReader.limits() : nil
             let volume = MusicBridge.systemVolume()
             await MainActor.run {
                 self.applyMusic(SystemNowPlaying.shared.snapshot() ?? music)
                 self.systemVolume = Double(volume)
-                if refreshCodex && !self.approvalPreview { self.pendingApproval = approval?.message }
                 if let codex {
                     self.activeCount = codex.activeCount
                     self.workStarted = codex.workStarted
@@ -692,17 +698,17 @@ private struct CodexSnapshot {
 private enum CodexReader {
     static func limits() -> String {
         let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/sessions")
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy/MM/dd"
-        let files = (0...1).flatMap { offset -> [URL] in
-            guard let day = Calendar.current.date(byAdding: .day, value: -offset, to: Date()) else { return [] }
-            return (try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(formatter.string(from: day)),
-                      includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        }.filter { $0.pathExtension == "jsonl" }.compactMap { url -> (URL, Date)? in
-            guard let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
-            return (url, date)
-        }.sorted { $0.1 > $1.1 }
+        // Resumed chats keep their original creation-date directory. Discover
+        // sessions across all dates, then prioritize recently updated files.
+        let enumerator = FileManager.default.enumerator(at: root,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles])
+        let files = (enumerator?.allObjects as? [URL] ?? [])
+            .filter { $0.pathExtension == "jsonl" }.compactMap { url -> (URL, Date)? in
+                guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                      values.isRegularFile == true, let date = values.contentModificationDate else { return nil }
+                return (url, date)
+            }.sorted { $0.1 > $1.1 }
         var latest = ""
         var result = "Limits unavailable"
         for (url, _) in files.prefix(6) {
@@ -941,7 +947,9 @@ private struct DashboardView: View {
                     Button("Test approval alert") {
                         model.approvalPreview.toggle()
                         model.pendingApproval = model.approvalPreview ? "Test: Codex needs your approval" : nil
+                        model.approvalCanRespond = model.approvalPreview
                     }
+                    Button(model.approvalDiagnostic) {}.disabled(true)
                     Button("Developer panel…") { LayoutSettingsWindow.shared.show() }
                     Divider()
                     Button("Quit NotchDesk") { NSApplication.shared.terminate(nil) }
@@ -1006,11 +1014,16 @@ private struct DashboardView: View {
                         if let approval = model.pendingApproval {
                             Label(approval, systemImage: "exclamationmark.circle.fill")
                                 .foregroundStyle(.orange).lineLimit(1)
-                            HStack(spacing: 6) {
-                                Button("No") { model.respondToApproval(.reject) }
-                                Button("Yes") { model.respondToApproval(.approve) }
-                                    .tint(.orange)
-                            }.controlSize(.mini)
+                            if model.approvalCanRespond || model.approvalPreview {
+                                HStack(spacing: 6) {
+                                    Button("No") { model.respondToApproval(.reject) }
+                                    Button("Yes") { model.respondToApproval(.approve) }
+                                        .tint(.orange)
+                                }.controlSize(.mini)
+                            } else {
+                                Button("Review in Codex") { model.openApp("com.openai.codex") }
+                                    .controlSize(.mini)
+                            }
                             if let error = model.approvalError {
                                 Text(error).font(.system(size: 9)).foregroundStyle(.orange).lineLimit(1)
                             }
